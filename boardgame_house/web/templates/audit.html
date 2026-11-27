@@ -1,0 +1,19 @@
+{% extends 'base.html' %}
+{% block title %}گزارش فعالیت{% endblock %}
+{% block content %}
+<div class="head"><div><h1>گزارش فعالیت</h1><p class="muted">همهٔ تغییرات ادمین‌ها ثبت می‌شود.</p></div></div>
+<div class="card">
+  {% if rows %}
+  <div class="table-wrap"><table>
+    <tr><th>زمان</th><th>ادمین</th><th>فعالیت</th></tr>
+    {% for r in rows %}
+    <tr><td class="small">{{ r.created_at|dt }}</td><td>{{ r.display_name or '—' }}</td><td class="ltr small" style="display:table-cell">{{ r.action }}</td></tr>
+    {% endfor %}
+  </table></div>
+  {% else %}<div class="empty">فعالیتی ثبت نشده است.</div>{% endif %}
+</div>
+<div class="actions">
+  {% if page > 1 %}<a class="btn" href="?page={{ page - 1 }}">→ قبلی</a>{% endif %}
+  {% if rows|length == 100 %}<a class="btn" href="?page={{ page + 1 }}">بعدی ←</a>{% endif %}
+</div>
+{% endblock %}

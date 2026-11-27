@@ -1,0 +1,29 @@
+{% extends 'base.html' %}
+{% block title %}رسیدهای بررسی‌شده{% endblock %}
+{% block content %}
+<div class="head"><h1>رسیدهای بررسی‌شده</h1><a class="btn" href="/receipts">← رسیدهای در انتظار</a></div>
+<div class="card">
+  {% if receipts %}
+  <div class="table-wrap"><table>
+    <tr><th>رسید</th><th>رویداد</th><th>کاربر</th><th>مبلغ</th><th>نتیجه</th><th>بررسی‌کننده</th><th>زمان</th></tr>
+    {% for r in receipts %}
+    <tr>
+      <td>{% if r.kind == 'text' %}<span class="small" title="{{ r.text }}">{{ r.text|truncate(40) }}</span>
+          {% elif r.file_path %}<a href="/files/{{ r.file_path }}" target="_blank" rel="noopener">مشاهده</a>{% endif %}</td>
+      <td>{{ r.title }}</td>
+      <td>{{ r.nickname or r.full_name }}</td>
+      <td>{{ r.amount|money }}</td>
+      <td><span class="badge {{ r.status }}">{{ RECEIPT_STATUS[r.status] }}</span>
+        {% if r.reason %}<div class="small muted">{{ r.reason }}</div>{% endif %}</td>
+      <td>{{ r.reviewer or '—' }}</td>
+      <td class="small">{{ (r.reviewed_at or r.created_at)|dt }}</td>
+    </tr>
+    {% endfor %}
+  </table></div>
+  {% else %}<div class="empty">موردی نیست.</div>{% endif %}
+</div>
+<div class="actions">
+  {% if page > 1 %}<a class="btn" href="?page={{ page - 1 }}">→ قبلی</a>{% endif %}
+  {% if receipts|length == 50 %}<a class="btn" href="?page={{ page + 1 }}">بعدی ←</a>{% endif %}
+</div>
+{% endblock %}

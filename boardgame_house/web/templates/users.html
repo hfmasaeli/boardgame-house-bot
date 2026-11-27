@@ -1,0 +1,24 @@
+{% extends 'base.html' %}
+{% block title %}کاربران{% endblock %}
+{% block content %}
+<div class="head"><h1>کاربران</h1>
+  <form method="get" style="min-width:260px"><input type="search" name="q" value="{{ q }}" placeholder="جستجوی نام، شماره، نام مستعار…"></form>
+</div>
+<div class="card">
+  {% if users %}
+  <div class="table-wrap"><table>
+    <tr><th>نام</th><th>نام مستعار</th><th>تماس</th><th>تلگرام</th><th>رویداد قطعی</th><th>عضویت</th></tr>
+    {% for u in users %}
+    <tr>
+      <td><a href="/users/{{ u.id }}">{{ u.full_name or u.tg_name or '—' }}</a>{% if u.blocked %} <span class="badge declined">ربات را مسدود کرده</span>{% endif %}</td>
+      <td>{{ u.nickname or '—' }}</td>
+      <td><span class="ltr">{{ u.phone or '' }}</span></td>
+      <td>{% if u.username %}<a class="ltr" href="https://t.me/{{ u.username }}" target="_blank" rel="noopener">@{{ u.username }}</a>{% endif %}</td>
+      <td>{{ u.events|fa }}</td>
+      <td class="small">{{ u.created_at|dt }}</td>
+    </tr>
+    {% endfor %}
+  </table></div>
+  {% else %}<div class="empty">کاربری پیدا نشد.</div>{% endif %}
+</div>
+{% endblock %}

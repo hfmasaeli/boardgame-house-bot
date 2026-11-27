@@ -1,0 +1,45 @@
+{% extends 'base.html' %}
+{% block title %}داشبورد{% endblock %}
+{% block content %}
+<div class="head">
+  <div><h1>داشبورد</h1><p class="muted">نمای کلی رویدادهای پیش رو و کارهای در انتظار</p></div>
+  <a class="btn primary" href="/events/new">+ رویداد جدید</a>
+</div>
+
+{% if counts.receipts %}
+  <div class="notice">{{ counts.receipts|fa }} رسید منتظر بررسی است. <a href="/receipts">بررسی رسیدها ←</a></div>
+{% endif %}
+{% if counts.refunds %}
+  <div class="notice">{{ counts.refunds|fa }} بازگشت وجه انجام نشده است. <a href="/refunds">مشاهده ←</a></div>
+{% endif %}
+
+<div class="stats">
+  <div class="stat"><b>{{ events|length|fa }}</b><span>رویداد پیش رو</span></div>
+  <div class="stat"><b>{{ counts.receipts|fa }}</b><span>رسید در انتظار</span></div>
+  <div class="stat"><b>{{ stats.users|fa }}</b><span>کاربر ربات</span></div>
+  <div class="stat"><b>{{ stats.drafts|fa }}</b><span>پیش‌نویس</span></div>
+</div>
+{% if stats.queued or stats.failed %}
+  <p class="muted small">صف ارسال پیام: {{ stats.queued|fa }} در صف · {{ stats.failed|fa }} ناموفق در هفتهٔ اخیر (معمولاً کاربرانی که ربات را مسدود کرده‌اند)</p>
+{% endif %}
+
+<div class="card">
+  <h2>رویدادهای پیش رو</h2>
+  {% if events %}
+  <div class="table-wrap"><table>
+    <tr><th>رویداد</th><th>زمان</th><th>ظرفیت</th><th>رسید در انتظار</th><th>وضعیت</th></tr>
+    {% for e in events %}
+    <tr>
+      <td><a href="/events/{{ e.id }}">{{ e.title }}</a></td>
+      <td>{{ e.starts_at|dt }}</td>
+      <td>{{ e.confirmed|fa }}{% if e.capacity %} از {{ e.capacity|fa }}{% endif %}</td>
+      <td>{% if e.pending %}<span class="badge pending">{{ e.pending|fa }}</span>{% else %}—{% endif %}</td>
+      <td><span class="badge {{ e.status }}">{{ EVENT_STATUS[e.status] }}</span></td>
+    </tr>
+    {% endfor %}
+  </table></div>
+  {% else %}
+    <div class="empty">رویداد منتشرشده‌ای در پیش نیست.</div>
+  {% endif %}
+</div>
+{% endblock %}

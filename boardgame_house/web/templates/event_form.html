@@ -1,0 +1,131 @@
+{% extends 'base.html' %}
+{% block title %}{{ 'ویرایش رویداد' if event else 'رویداد جدید' }}{% endblock %}
+{% block content %}
+<div class="head">
+  <div>
+    <h1>{{ 'ویرایش «' ~ event.title ~ '»' if event else 'رویداد جدید' }}</h1>
+    {% if event %}<a href="/events/{{ event.id }}" class="small">← بازگشت به رویداد</a>{% endif %}
+  </div>
+</div>
+<form method="post" enctype="multipart/form-data">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="grid two">
+    <div class="card">
+      <h2>اطلاعات رویداد</h2>
+      <div class="field"><label for="title">عنوان</label>
+        <input id="title" type="text" name="title" value="{{ form.title or '' }}" required maxlength="120"></div>
+      <div class="row">
+        <div class="field"><label for="date">تاریخ (شمسی)</label>
+          <input id="date" type="text" name="date" value="{{ form.date or '' }}" placeholder="۱۴۰۵/۰۹/۱۵" dir="ltr" required>
+          <div class="hint" id="date-hint">سال/ماه/روز</div></div>
+        <div class="field"><label for="time">ساعت شروع</label>
+          <input id="time" type="text" name="time" value="{{ form.time or '' }}" placeholder="18:30" dir="ltr" required>
+          <div class="hint">به وقت تهران، ۲۴ ساعته</div></div>
+      </div>
+      <div class="field"><label for="location">مکان</label>
+        <input id="location" type="text" name="location" value="{{ form.location or '' }}" placeholder="نشانی کامل یا نام کافه"></div>
+      <div class="field"><label for="description">توضیحات</label>
+        <textarea id="description" name="description" maxlength="3000" placeholder="برنامهٔ رویداد، سطح بازی، نکات مهم…">{{ form.description or '' }}</textarea>
+        <div class="hint">همین متن در ربات زیر پوستر نمایش داده می‌شود.</div></div>
+      <div class="field"><label>بازی‌ها</label>
+        {% if games %}
+          <div class="checks">
+          {% for g in games %}
+            <label class="check"><input type="checkbox" name="games" value="{{ g.id }}" {{ 'checked' if g.id in selected }}> {{ g.name }}</label>
+          {% endfor %}
+          </div>
+          <div class="hint">امتیازها برای همین بازی‌ها ثبت می‌شوند. <a href="/games">مدیریت بازی‌ها</a></div>
+        {% else %}
+          <div class="hint">هنوز بازی‌ای تعریف نشده. <a href="/games">افزودن بازی</a> (برای ثبت امتیاز لازم است)</div>
+        {% endif %}
+      </div>
+    </div>
+
+    <div>
+      <div class="card">
+        <h2>ظرفیت و ورودی</h2>
+        <div class="row">
+          <div class="field"><label for="fee">ورودی هر نفر (تومان)</label>
+            <input id="fee" type="text" inputmode="numeric" name="fee" value="{{ form.fee if form.fee is not none else '0' }}" dir="ltr">
+            <div class="hint">۰ یعنی رایگان</div></div>
+          <div class="field"><label for="capacity">ظرفیت (نفر)</label>
+            <input id="capacity" type="text" inputmode="numeric" name="capacity" value="{{ form.capacity if form.capacity is not none else '' }}" dir="ltr">
+            <div class="hint">خالی یعنی نامحدود</div></div>
+          <div class="field"><label for="max_seats">حداکثر نفرات هر ثبت‌نام</label>
+            <input id="max_seats" type="text" inputmode="numeric" name="max_seats" value="{{ form.max_seats or 1 }}" dir="ltr">
+            <div class="hint">مثلاً ۳ یعنی هر کاربر می‌تواند تا ۲ همراه بیاورد</div></div>
+        </div>
+        <details {{ 'open' if form.card_number }}>
+          <summary>اطلاعات پرداخت اختصاصی این رویداد</summary>
+          <p class="hint">اگر خالی بماند، شماره کارت پیش‌فرض <a href="/settings">تنظیمات</a> استفاده می‌شود.</p>
+          <div class="field"><label for="card_number">شماره کارت</label>
+            <input id="card_number" type="text" name="card_number" value="{{ form.card_number or '' }}" dir="ltr"></div>
+          <div class="field"><label for="card_holder">به نام</label>
+            <input id="card_holder" type="text" name="card_holder" value="{{ form.card_holder or '' }}"></div>
+          <div class="field"><label for="payment_note">توضیح پرداخت</label>
+            <input id="payment_note" type="text" name="payment_note" value="{{ form.payment_note or '' }}" placeholder="مثلاً: نام مستعارتان را در توضیحات واریز بنویسید"></div>
+        </details>
+      </div>
+
+      <div class="card">
+        <h2>پوستر</h2>
+        {% if event and event.poster %}
+          <img class="poster" src="/files/{{ event.poster }}" alt="پوستر" data-zoom style="max-height:220px">
+          <label class="check" style="margin-top:.5rem"><input type="checkbox" name="remove_poster" value="1"> حذف پوستر</label>
+        {% endif %}
+        <div class="field" style="margin-top:.5rem"><input type="file" name="poster" accept="image/jpeg,image/png">
+          <div class="hint">JPG یا PNG، حداکثر ۵ مگابایت</div></div>
+      </div>
+
+      <div class="card">
+        <h2>انتشار</h2>
+        {% if event and event.status == 'cancelled' %}
+          <p class="muted">این رویداد لغو شده است.</p>
+        {% else %}
+        <div class="field">
+          <select name="status">
+            {% for k in ['draft', 'published', 'closed'] %}
+              <option value="{{ k }}" {{ 'selected' if (form.status or 'draft') == k }}>{{ EVENT_STATUS[k] }}</option>
+            {% endfor %}
+          </select>
+          <div class="hint">پیش‌نویس در ربات دیده نمی‌شود. «ثبت‌نام بسته» دیده می‌شود ولی ثبت‌نام نمی‌پذیرد.</div>
+        </div>
+        {% if not event or event.status == 'draft' %}
+          <label class="check"><input type="checkbox" name="announce" value="1"> در صورت انتشار، به همهٔ کاربران ربات اطلاع داده شود</label>
+        {% endif %}
+        {% endif %}
+        {% if event %}
+          <label class="check"><input type="checkbox" name="notify_change" value="1" checked> اگر زمان یا مکان تغییر کرد، به ثبت‌نام‌شده‌ها اطلاع داده شود</label>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+  <div class="actions">
+    <button class="btn primary" type="submit">{{ 'ذخیرهٔ تغییرات' if event else 'ساخت رویداد' }}</button>
+    <a class="btn" href="{{ '/events/' ~ event.id if event else '/events' }}">انصراف</a>
+  </div>
+</form>
+<script>
+  // Live preview of the weekday so a typo in the Jalali date is obvious.
+  const months = ['فروردین','اردیبهشت','خرداد','تیر','مرداد','شهریور','مهر','آبان','آذر','دی','بهمن','اسفند'];
+  const input = document.getElementById('date'), hint = document.getElementById('date-hint');
+  const toEn = s => s.replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
+  function preview() {
+    const m = toEn(input.value).match(/^\s*(\d{4})[\/\-.](\d{1,2})[\/\-.](\d{1,2})\s*$/);
+    if (!m) { hint.textContent = 'سال/ماه/روز'; return; }
+    try {
+      const fmt = new Intl.DateTimeFormat('fa-IR-u-ca-persian', {weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'});
+      // Find the Gregorian date whose Persian rendering matches; scan a window around an estimate.
+      const [y, mo, d] = [+m[1], +m[2], +m[3]];
+      const est = new Date(Date.UTC(y + 621, 2, 21) + ((mo - 1) * 30.5 + d - 1) * 864e5);
+      const parts = f => Object.fromEntries(new Intl.DateTimeFormat('en-u-ca-persian', {year:'numeric', month:'numeric', day:'numeric'}).formatToParts(f).map(p => [p.type, p.value]));
+      for (let off = -20; off <= 20; off++) {
+        const t = new Date(est.getTime() + off * 864e5), p = parts(t);
+        if (+p.year === y && +p.month === mo && +p.day === d) { hint.textContent = fmt.format(t); return; }
+      }
+      hint.textContent = 'این تاریخ معتبر نیست';
+    } catch (e) { hint.textContent = 'سال/ماه/روز'; }
+  }
+  input.addEventListener('input', preview); preview();
+</script>
+{% endblock %}

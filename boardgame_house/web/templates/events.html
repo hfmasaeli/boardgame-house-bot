@@ -1,0 +1,32 @@
+{% extends 'base.html' %}
+{% block title %}رویدادها{% endblock %}
+{% block content %}
+<div class="head">
+  <h1>رویدادها</h1>
+  <a class="btn primary" href="/events/new">+ رویداد جدید</a>
+</div>
+<nav class="tabs">
+  <a href="?tab=upcoming" class="{{ 'on' if tab == 'upcoming' }}">پیش رو و پیش‌نویس</a>
+  <a href="?tab=past" class="{{ 'on' if tab == 'past' }}">برگزارشده</a>
+  <a href="?tab=cancelled" class="{{ 'on' if tab == 'cancelled' }}">لغوشده</a>
+</nav>
+<div class="card">
+  {% if events %}
+  <div class="table-wrap"><table>
+    <tr><th>عنوان</th><th>زمان</th><th>مکان</th><th>ورودی</th><th>ثبت‌نام قطعی</th><th>وضعیت</th></tr>
+    {% for e in events %}
+    <tr>
+      <td><a href="/events/{{ e.id }}">{{ e.title }}</a></td>
+      <td>{{ e.starts_at|dt }}</td>
+      <td class="muted">{{ e.location|truncate(30) }}</td>
+      <td>{{ e.fee|fee }}</td>
+      <td>{{ e.confirmed|fa }}{% if e.capacity %} / {{ e.capacity|fa }}{% endif %}</td>
+      <td><span class="badge {{ e.status }}">{{ EVENT_STATUS[e.status] }}</span></td>
+    </tr>
+    {% endfor %}
+  </table></div>
+  {% else %}
+    <div class="empty">رویدادی در این بخش نیست.</div>
+  {% endif %}
+</div>
+{% endblock %}

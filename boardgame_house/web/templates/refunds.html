@@ -1,0 +1,25 @@
+{% extends 'base.html' %}
+{% block title %}بازگشت وجه{% endblock %}
+{% block content %}
+<div class="head"><div><h1>بازگشت وجه</h1>
+  <p class="muted">ثبت‌نام‌های پرداخت‌شده‌ای که لغو شده‌اند. پس از واریز به کاربر، علامت بزنید.</p></div></div>
+<div class="card">
+  {% if refunds %}
+  <div class="table-wrap"><table>
+    <tr><th>کاربر</th><th>تماس</th><th>رویداد</th><th>مبلغ</th><th>لغو توسط</th><th>زمان لغو</th><th></th></tr>
+    {% for e in refunds %}
+    <tr>
+      <td><a href="/users/{{ e.user_id }}">{{ e.full_name }}</a><div class="small muted">{{ e.nickname }}</div></td>
+      <td><span class="ltr">{{ e.phone }}</span>{% if e.username %}<div><a class="ltr small" href="https://t.me/{{ e.username }}" target="_blank" rel="noopener">@{{ e.username }}</a></div>{% endif %}</td>
+      <td><a href="/events/{{ e.event_id }}">{{ e.title }}</a></td>
+      <td><b>{{ e.amount|money }}</b></td>
+      <td>{{ {'user': 'کاربر', 'admin': 'ادمین'}.get(e.cancelled_by, '—') }}</td>
+      <td class="small">{{ e.updated_at|dt }}</td>
+      <td><form method="post" action="/enrollments/{{ e.id }}/refunded" class="inline" data-confirm="بازگشت {{ e.amount|money }} به {{ e.full_name }} انجام شده است؟">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn sm primary" type="submit">برگشت داده شد</button></form></td>
+    </tr>
+    {% endfor %}
+  </table></div>
+  {% else %}<div class="empty">بازگشت وجهی در انتظار نیست.</div>{% endif %}
+</div>
+{% endblock %}

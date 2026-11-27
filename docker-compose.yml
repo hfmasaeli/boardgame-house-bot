@@ -1,0 +1,13 @@
+services:
+  bot:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATA_DIR: /data
+      WEB_HOST: 0.0.0.0
+    volumes:
+      - ./data:/data
+    # Only reachable from the server itself; put nginx/Caddy with HTTPS in front.
+    ports:
+      - "127.0.0.1:8000:8000"

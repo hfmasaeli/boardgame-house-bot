@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ورود · بوردگیم هاوس</title>
+  <link rel="stylesheet" href="/static/admin.css?v=2">
+</head>
+<body>
+<div class="login">
+  <div class="card">
+    <h1>🎲 پنل بوردگیم هاوس</h1>
+    <p class="muted">برای ادامه وارد شوید.</p>
+    {% if error %}<div class="flash error">{{ error }}</div>{% endif %}
+    {% if no_admins %}
+      <div class="notice">هنوز هیچ ادمینی ساخته نشده است. روی سرور این دستور را اجرا کنید:<br>
+        <code class="ltr">python -m boardgame_house create-admin</code></div>
+    {% endif %}
+    <form method="post" action="/login">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <div class="field"><label for="u">نام کاربری</label>
+        <input id="u" type="text" name="username" autocomplete="username" dir="ltr" required autofocus></div>
+      <div class="field"><label for="p">رمز عبور</label>
+        <input id="p" type="password" name="password" autocomplete="current-password" dir="ltr" required></div>
+      <button class="btn primary" type="submit" style="width:100%">ورود</button>
+    </form>
+  </div>
+</div>
+</body>
+</html>

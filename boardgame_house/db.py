@@ -2,122 +2,181 @@ import json
 import sqlite3
 from pathlib import Path
 
+SCHEMA = [
+    # v1
+    '''
+    CREATE TABLE users (
+      id INTEGER PRIMARY KEY,               -- Telegram user id
+      username TEXT, tg_name TEXT,
+      full_name TEXT, phone TEXT, nickname TEXT,
+      blocked INTEGER NOT NULL DEFAULT 0,   -- user blocked the bot
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+      last_seen TEXT);
+    CREATE UNIQUE INDEX users_nickname ON users(nickname COLLATE NOCASE) WHERE nickname IS NOT NULL;
 
-class Store:
+    CREATE TABLE admins (
+      id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      display_name TEXT NOT NULL, password_hash TEXT NOT NULL,
+      active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')));
+
+    CREATE TABLE games (
+      id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      description TEXT NOT NULL DEFAULT '');
+
+    CREATE TABLE events (
+      id INTEGER PRIMARY KEY, title TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      starts_at TEXT NOT NULL,              -- UTC ISO
+      location TEXT NOT NULL DEFAULT '',
+      fee INTEGER NOT NULL DEFAULT 0,       -- toman per seat, 0 = free
+      capacity INTEGER,                     -- seats, NULL = unlimited
+      max_seats INTEGER NOT NULL DEFAULT 1, -- seats one person may book
+      card_number TEXT NOT NULL DEFAULT '', card_holder TEXT NOT NULL DEFAULT '',
+      payment_note TEXT NOT NULL DEFAULT '',
+      poster TEXT, poster_file_id TEXT,
+      status TEXT NOT NULL DEFAULT 'draft'
+        CHECK(status IN ('draft','published','closed','cancelled')),
+      attendance_sent INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+      updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')));
+
+    CREATE TABLE event_games (
+      event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+      game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+      PRIMARY KEY(event_id, game_id));
+
+    CREATE TABLE enrollments (
+      id INTEGER PRIMARY KEY,
+      event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id),
+      seats INTEGER NOT NULL DEFAULT 1 CHECK(seats > 0),
+      amount INTEGER NOT NULL DEFAULT 0,
+      status TEXT NOT NULL CHECK(status IN
+        ('awaiting_payment','pending','confirmed','declined','cancelled')),
+      attendance TEXT CHECK(attendance IN ('yes','no')),
+      refund TEXT CHECK(refund IN ('needed','done')),
+      cancelled_by TEXT,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+      updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+      UNIQUE(event_id, user_id));
+
+    CREATE TABLE receipts (
+      id INTEGER PRIMARY KEY,
+      enrollment_id INTEGER NOT NULL REFERENCES enrollments(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL CHECK(kind IN ('photo','document','text')),
+      file_path TEXT, text TEXT,
+      status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','declined','withdrawn')),
+      reason TEXT, reviewed_by INTEGER REFERENCES admins(id), reviewed_at TEXT,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')));
+    CREATE INDEX receipts_status ON receipts(status);
+
+    CREATE TABLE scores (
+      event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+      game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id),
+      score REAL NOT NULL,
+      PRIMARY KEY(event_id, game_id, user_id));
+
+    CREATE TABLE broadcasts (
+      id INTEGER PRIMARY KEY, admin_id INTEGER REFERENCES admins(id),
+      audience TEXT NOT NULL, text TEXT NOT NULL, photo TEXT,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')));
+
+    -- Every bot message the web side wants sent goes through here; the bot drains it.
+    CREATE TABLE outbox (
+      id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL,
+      text TEXT NOT NULL, photo TEXT, buttons TEXT,
+      broadcast_id INTEGER REFERENCES broadcasts(id) ON DELETE SET NULL,
+      status TEXT NOT NULL DEFAULT 'queued' CHECK(status IN ('queued','sent','failed')),
+      error TEXT, attempts INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')));
+    CREATE INDEX outbox_queued ON outbox(status, id);
+
+    CREATE TABLE states (user_id INTEGER PRIMARY KEY, step TEXT NOT NULL, data TEXT NOT NULL);
+    CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+
+    CREATE TABLE audit (
+      id INTEGER PRIMARY KEY, admin_id INTEGER REFERENCES admins(id),
+      action TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')));
+    ''',
+]
+
+DEFAULT_SETTINGS = {
+    'card_number': '', 'card_holder': '', 'payment_note': '',
+    'attendance_hours': '24', 'support': '',
+}
+
+
+class DB:
     def __init__(self, path):
-        if path != ':memory:':
+        if str(path) != ':memory:':
             Path(path).parent.mkdir(parents=True, exist_ok=True)
-        self.db = sqlite3.connect(path)
-        self.db.row_factory = sqlite3.Row
-        self.db.execute('PRAGMA foreign_keys=ON')
-        self.db.executescript('''
-        CREATE TABLE IF NOT EXISTS events (
-          id INTEGER PRIMARY KEY, name TEXT NOT NULL, fee TEXT NOT NULL,
-          currency TEXT NOT NULL, instructions TEXT NOT NULL, open INTEGER NOT NULL DEFAULT 1);
-        CREATE TABLE IF NOT EXISTS drafts (
-          user_id INTEGER PRIMARY KEY, step TEXT NOT NULL, data TEXT NOT NULL);
-        CREATE TABLE IF NOT EXISTS registrations (
-          id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL,
-          event_id INTEGER NOT NULL REFERENCES events(id),
-          name TEXT NOT NULL, surname TEXT NOT NULL, phone TEXT NOT NULL,
-          nickname TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'unpaid'
-            CHECK(status IN ('unpaid','pending','paid','rejected')),
-          receipt TEXT, receipt_kind TEXT,
-          UNIQUE(user_id,event_id));
-        CREATE TABLE IF NOT EXISTS scores (
-          registration_id INTEGER NOT NULL REFERENCES registrations(id),
-          round TEXT NOT NULL, score REAL NOT NULL,
-          PRIMARY KEY(registration_id, round));
-        CREATE TABLE IF NOT EXISTS audit (
-          id INTEGER PRIMARY KEY, admin_id INTEGER NOT NULL, action TEXT NOT NULL,
-          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
-        CREATE TABLE IF NOT EXISTS champions (
-          registration_id INTEGER PRIMARY KEY REFERENCES registrations(id),
-          event_id INTEGER NOT NULL UNIQUE REFERENCES events(id));
-        ''')
-        columns = {r['name'] for r in self.rows('PRAGMA table_info(events)')}
-        if 'series' not in columns:
-            self.run("ALTER TABLE events ADD COLUMN series TEXT NOT NULL DEFAULT 'raiders'")
-        champion_columns = {r['name'] for r in self.rows('PRAGMA table_info(champions)')}
-        if 'event_id' not in champion_columns:
-            with self.db:
-                self.db.execute('ALTER TABLE champions ADD COLUMN event_id INTEGER REFERENCES events(id)')
-                self.db.execute('''UPDATE champions SET event_id=(
-                  SELECT event_id FROM registrations WHERE id=champions.registration_id)''')
-                self.db.execute('''DELETE FROM champions WHERE registration_id NOT IN (
-                  SELECT MAX(registration_id) FROM champions GROUP BY event_id)''')
-        self.run('CREATE UNIQUE INDEX IF NOT EXISTS one_champion_per_event ON champions(event_id)')
-        self.run("UPDATE events SET name='ریدرز' WHERE name='Raiders'")
-        # Upgrade the original unconfigured Raiders seed without changing paid events.
-        self.run("UPDATE events SET fee='400000',currency='IRT' WHERE series='raiders' AND fee=''")
+        # Bot and web run on one event loop thread; check_same_thread off only for test clients.
+        self.conn = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
+        self.conn.row_factory = sqlite3.Row
+        self.conn.execute('PRAGMA foreign_keys=ON')
+        self.conn.execute('PRAGMA journal_mode=WAL')
+        self.conn.execute('PRAGMA busy_timeout=5000')
+        self._migrate()
+
+    def _migrate(self):
+        version = self.conn.execute('PRAGMA user_version').fetchone()[0]
+        for i, script in enumerate(SCHEMA[version:], start=version + 1):
+            self.conn.executescript(f'BEGIN; {script}; PRAGMA user_version={i}; COMMIT;')
+        for key, value in DEFAULT_SETTINGS.items():
+            self.run('INSERT OR IGNORE INTO settings VALUES (?,?)', (key, value))
 
     def run(self, sql, args=()):
-        with self.db:
-            return self.db.execute(sql, args)
+        return self.conn.execute(sql, args)
 
     def rows(self, sql, args=()):
-        return self.db.execute(sql, args).fetchall()
+        return self.conn.execute(sql, args).fetchall()
 
     def one(self, sql, args=()):
-        return self.db.execute(sql, args).fetchone()
+        return self.conn.execute(sql, args).fetchone()
 
-    def draft(self, uid, step, data):
-        self.run('INSERT OR REPLACE INTO drafts VALUES (?,?,?)', (uid, step, json.dumps(data)))
+    def value(self, sql, args=()):
+        row = self.conn.execute(sql, args).fetchone()
+        return row[0] if row else None
 
-    def get_draft(self, uid):
-        row = self.one('SELECT * FROM drafts WHERE user_id=?', (uid,))
+    def tx(self):
+        return _Tx(self.conn)
+
+    def close(self):
+        self.conn.close()
+
+    # --- small key/value helpers
+    def setting(self, key):
+        return self.value('SELECT value FROM settings WHERE key=?', (key,)) or ''
+
+    def settings(self):
+        return {r['key']: r['value'] for r in self.rows('SELECT * FROM settings')}
+
+    def set_setting(self, key, value):
+        self.run('INSERT OR REPLACE INTO settings VALUES (?,?)', (key, value))
+
+    def get_state(self, uid):
+        row = self.one('SELECT * FROM states WHERE user_id=?', (uid,))
         return (row['step'], json.loads(row['data'])) if row else (None, {})
 
-    def clear(self, uid):
-        self.run('DELETE FROM drafts WHERE user_id=?', (uid,))
+    def set_state(self, uid, step, data=None):
+        self.run('INSERT OR REPLACE INTO states VALUES (?,?,?)', (uid, step, json.dumps(data or {})))
 
-    def decide(self, rid, admin, approve):
-        with self.db:
-            result = self.db.execute("UPDATE registrations SET status=? WHERE id=? AND status='pending'",
-                                     ('paid' if approve else 'rejected', rid))
-            if result.rowcount:
-                self.db.execute('INSERT INTO audit(admin_id,action) VALUES (?,?)',
-                                (admin, f'{"approve" if approve else "reject"} registration {rid}'))
-            return bool(result.rowcount)
+    def clear_state(self, uid):
+        self.run('DELETE FROM states WHERE user_id=?', (uid,))
 
-    def score(self, rid, round_name, value, admin):
-        with self.db:
-            row = self.one("SELECT id FROM registrations WHERE id=? AND status='paid'", (rid,))
-            if not row:
-                raise ValueError('ابتدا باید پرداخت این ثبت‌نام تأیید شود.')
-            self.db.execute('INSERT INTO scores VALUES (?,?,?) ON CONFLICT(registration_id,round) DO UPDATE SET score=excluded.score',
-                            (rid, round_name, value))
-            self.db.execute('INSERT INTO audit(admin_id,action) VALUES (?,?)',
-                            (admin, f'score registration {rid}, round {round_name}: {value}'))
 
-    def leaderboard(self, eid):
-        return self.rows("""SELECT r.user_id,
-          (SELECT latest.nickname FROM registrations latest
-           JOIN events le ON le.id=latest.event_id
-           WHERE latest.user_id=r.user_id AND le.series=e.series AND latest.status='paid'
-           ORDER BY latest.id DESC LIMIT 1) nickname,
-          MAX(s.score) AS best
-          FROM registrations r JOIN scores s ON s.registration_id=r.id
-          JOIN events e ON e.id=r.event_id
-          WHERE e.series=(SELECT series FROM events WHERE id=?) AND r.status='paid'
-          GROUP BY r.user_id ORDER BY best DESC, r.user_id LIMIT 50""", (eid,))
+class _Tx:
+    """BEGIN IMMEDIATE ... COMMIT/ROLLBACK, so capacity checks and writes are atomic."""
 
-    def champion(self, rid, admin, remove=False):
-        with self.db:
-            if not remove and not self.one("""SELECT r.id,r.event_id FROM registrations r JOIN scores s
-                    ON s.registration_id=r.id WHERE r.id=? AND r.status='paid'""", (rid,)):
-                raise ValueError('برای ثبت قهرمانی، ثبت‌نام تأییدشده و امتیاز ثبت‌شده لازم است.')
-            if remove:
-                self.db.execute('DELETE FROM champions WHERE registration_id=?', (rid,))
-            else:
-                registration = self.one('SELECT event_id FROM registrations WHERE id=?', (rid,))
-                self.db.execute('''INSERT INTO champions(registration_id,event_id) VALUES (?,?)
-                  ON CONFLICT(event_id) DO UPDATE SET registration_id=excluded.registration_id''',
-                                (rid, registration['event_id']))
-            self.db.execute('INSERT INTO audit(admin_id,action) VALUES (?,?)',
-                            (admin, f'{"remove champion" if remove else "champion"} registration {rid}'))
+    def __init__(self, conn):
+        self.conn = conn
 
-    def titles(self, uid):
-        return self.rows("""SELECT e.name FROM champions c
-          JOIN registrations r ON r.id=c.registration_id
-          JOIN events e ON e.id=r.event_id WHERE r.user_id=? ORDER BY e.id""", (uid,))
+    def __enter__(self):
+        self.conn.execute('BEGIN IMMEDIATE')
+        return self.conn
+
+    def __exit__(self, exc_type, *_):
+        self.conn.execute('ROLLBACK' if exc_type else 'COMMIT')

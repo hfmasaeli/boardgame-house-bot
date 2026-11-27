@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}پنل{% endblock %} · بوردگیم هاوس</title>
+  <link rel="stylesheet" href="/static/admin.css?v=2">
+</head>
+<body>
+<div class="shell">
+  <aside class="side" id="side">
+    <div class="brand"><span>🎲 بوردگیم هاوس</span>
+      <button class="btn sm menu-toggle" type="button" onclick="document.getElementById('side').classList.toggle('open')">منو</button>
+    </div>
+    <nav class="nav">
+      {% macro item(href, label, n=0) %}
+        <a href="{{ href }}" class="{{ 'on' if (path == href or (href != '/' and path.startswith(href))) }}">
+          <span>{{ label }}</span>{% if n %}<span class="count">{{ n|fa }}</span>{% endif %}</a>
+      {% endmacro %}
+      {{ item('/', 'داشبورد') }}
+      {{ item('/events', 'رویدادها') }}
+      {{ item('/receipts', 'بررسی رسیدها', counts.receipts) }}
+      {{ item('/refunds', 'بازگشت وجه', counts.refunds) }}
+      {{ item('/notify', 'ارسال پیام') }}
+      <div class="sep"></div>
+      {{ item('/games', 'بازی‌ها و امتیازات') }}
+      {{ item('/users', 'کاربران') }}
+      {{ item('/settings', 'تنظیمات') }}
+      {{ item('/audit', 'گزارش فعالیت') }}
+    </nav>
+    <div class="who">
+      {{ admin.display_name }}
+      <form method="post" action="/logout" class="inline">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        · <button class="btn sm" type="submit">خروج</button>
+      </form>
+    </div>
+  </aside>
+  <main>
+    {% for kind, msg in flashes %}<div class="flash {{ kind }}">{{ msg }}</div>{% endfor %}
+    {% block content %}{% endblock %}
+  </main>
+</div>
+<dialog id="zoom" onclick="this.close()"><img alt=""></dialog>
+<script>
+  document.addEventListener('click', e => {
+    const img = e.target.closest('img[data-zoom]');
+    if (img) { const d = document.getElementById('zoom'); d.querySelector('img').src = img.src; d.showModal(); }
+  });
+  document.addEventListener('submit', e => {
+    const msg = e.target.dataset.confirm;
+    if (msg && !confirm(msg)) e.preventDefault();
+  });
+</script>
+</body>
+</html>

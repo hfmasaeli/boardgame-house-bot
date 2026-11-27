@@ -1,0 +1,57 @@
+{% extends 'base.html' %}
+{% block title %}بررسی رسیدها{% endblock %}
+{% block content %}
+<div class="head">
+  <div><h1>بررسی رسیدها</h1><p class="muted">مبلغ و زمان واریز را با حساب بانکی تطبیق دهید و بعد تأیید کنید.</p></div>
+  <a class="btn" href="/receipts/history">رسیدهای بررسی‌شده</a>
+</div>
+{% for r in receipts %}
+<div class="card receipt">
+  <div class="receipt-media">
+    {% if r.kind == 'text' %}
+      <div class="receipt-text">{{ r.text }}</div>
+    {% elif r.file_path and r.file_path.endswith('.pdf') %}
+      <a class="btn" href="/files/{{ r.file_path }}" target="_blank" rel="noopener">باز کردن PDF</a>
+    {% elif r.file_path %}
+      <img src="/files/{{ r.file_path }}" alt="رسید" data-zoom>
+    {% endif %}
+  </div>
+  <div>
+    <h3><a href="/events/{{ r.event_id }}">{{ r.title }}</a> <span class="muted small">· {{ r.starts_at|dt }}</span></h3>
+    <dl class="kv">
+      <dt>مبلغ مورد انتظار</dt><dd><b>{{ r.amount|money }}</b> ({{ r.seats|fa }} نفر)</dd>
+      <dt>نام</dt><dd><a href="/users/{{ r.user_id }}">{{ r.full_name }}</a> · {{ r.nickname }}</dd>
+      <dt>تماس</dt><dd><span class="ltr">{{ r.phone }}</span>{% if r.username %} · <a class="ltr" href="https://t.me/{{ r.username }}" target="_blank" rel="noopener">@{{ r.username }}</a>{% endif %}</dd>
+      <dt>زمان ارسال</dt><dd>{{ r.created_at|dt }}</dd>
+      {% if r.left is not none %}<dt>جای خالی</dt><dd>{{ r.left|fa }} نفر</dd>{% endif %}
+    </dl>
+    {% if r.previous %}
+      <p class="small muted">این کاربر قبلاً {{ r.previous|length|fa }} رسید ردشده برای همین ثبت‌نام داشته؛ آخرین دلیل: {{ r.previous[-1].reason or '—' }}</p>
+    {% endif %}
+    {% if r.over %}
+      <div class="notice">با تأیید این رسید، ظرفیت رویداد بیش از حد پر می‌شود.</div>
+    {% endif %}
+    <div class="decide">
+      <form method="post" action="/receipts/{{ r.id }}/approve" class="inline" {% if r.over %}data-confirm="ظرفیت پر است. با این حال تأیید شود؟"{% endif %}>
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        {% if r.over %}<input type="hidden" name="force" value="1">{% endif %}
+        <button class="btn primary" type="submit">✓ تأیید پرداخت</button>
+      </form>
+      <form method="post" action="/receipts/{{ r.id }}/decline" class="decide" style="flex:1">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="text" name="reason" placeholder="دلیل رد (برای کاربر فرستاده می‌شود)" list="reasons">
+        <button class="btn danger" type="submit">✕ رد رسید</button>
+      </form>
+    </div>
+  </div>
+</div>
+{% else %}
+<div class="card empty">رسیدی منتظر بررسی نیست 🎉</div>
+{% endfor %}
+<datalist id="reasons">
+  <option value="مبلغ واریزی با مبلغ ورودی یکسان نیست.">
+  <option value="واریزی با این مشخصات در حساب دیده نشد.">
+  <option value="تصویر رسید واضح نیست؛ لطفاً تصویر واضح‌تری بفرستید.">
+  <option value="این رسید قبلاً برای ثبت‌نام دیگری استفاده شده است.">
+</datalist>
+{% endblock %}

@@ -1,0 +1,43 @@
+{% extends 'base.html' %}
+{% block title %}بازی‌ها{% endblock %}
+{% block content %}
+<div class="head"><div><h1>بازی‌ها و امتیازات</h1>
+  <p class="muted">هر بازی جدول امتیازات جداگانه دارد؛ رتبه بر اساس بهترین امتیاز هر بازیکن است.</p></div></div>
+<div class="grid two">
+  <div class="card">
+    <h2>فهرست بازی‌ها</h2>
+    {% if games %}
+    <div class="table-wrap"><table>
+      <tr><th>نام</th><th>رویدادها</th><th>بازیکنان امتیازدار</th><th></th></tr>
+      {% for g in games %}
+      <tr>
+        <td><a href="/games/{{ g.id }}">{{ g.name }}</a></td>
+        <td>{{ g.events|fa }}</td><td>{{ g.players|fa }}</td>
+        <td class="actions">
+          <details><summary class="small">ویرایش</summary>
+            <form method="post" action="/games">
+              <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ g.id }}">
+              <div class="field"><input type="text" name="name" value="{{ g.name }}" required></div>
+              <button class="btn sm" type="submit">ذخیره</button>
+            </form>
+          </details>
+          {% if not g.players %}
+          <form method="post" action="/games/{{ g.id }}/delete" class="inline" data-confirm="بازی «{{ g.name }}» حذف شود؟">
+            <input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn sm danger" type="submit">حذف</button></form>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </table></div>
+    {% else %}<div class="empty">هنوز بازی‌ای تعریف نشده است.</div>{% endif %}
+  </div>
+  <div class="card">
+    <h2>افزودن بازی</h2>
+    <form method="post" action="/games">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <div class="field"><label for="name">نام بازی</label><input id="name" type="text" name="name" required maxlength="80" placeholder="مثلاً: ریدرز"></div>
+      <button class="btn primary" type="submit">افزودن</button>
+    </form>
+  </div>
+</div>
+{% endblock %}

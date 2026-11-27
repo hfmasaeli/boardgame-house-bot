@@ -1,0 +1,38 @@
+{% extends 'base.html' %}
+{% block title %}{{ user.full_name or user.tg_name }}{% endblock %}
+{% block content %}
+<div class="head"><div><h1>{{ user.full_name or user.tg_name or 'کاربر' }}</h1><a class="small" href="/users">← کاربران</a></div></div>
+<div class="grid two">
+  <div class="card">
+    <dl class="kv">
+      <dt>نام مستعار</dt><dd>{{ user.nickname or '—' }}</dd>
+      <dt>تماس</dt><dd><span class="ltr">{{ user.phone or '—' }}</span></dd>
+      <dt>تلگرام</dt><dd>{% if user.username %}<a class="ltr" href="https://t.me/{{ user.username }}" target="_blank" rel="noopener">@{{ user.username }}</a>{% else %}—{% endif %} <span class="muted small ltr">{{ user.id }}</span></dd>
+      <dt>عضویت</dt><dd>{{ user.created_at|dt }}</dd>
+      <dt>آخرین فعالیت</dt><dd>{{ user.last_seen|dt if user.last_seen else '—' }}</dd>
+      <dt>رویدادهای شرکت‌کرده</dt><dd>{{ stats.events|fa }}</dd>
+    </dl>
+    {% if user.blocked %}<div class="notice">این کاربر ربات را مسدود کرده و پیام‌ها به او نمی‌رسد.</div>{% endif %}
+  </div>
+  <div class="card">
+    <h2>امتیازات</h2>
+    {% if stats.games %}
+    <table><tr><th>بازی</th><th>بهترین</th><th>دفعات</th><th>رتبه</th></tr>
+      {% for g in stats.games %}<tr><td><a href="/games/{{ g.id }}">{{ g.name }}</a></td><td>{{ g.best|score }}</td><td>{{ g.played|fa }}</td><td>{{ g.rank|fa }}</td></tr>{% endfor %}
+    </table>
+    {% else %}<div class="empty">امتیازی ثبت نشده است.</div>{% endif %}
+  </div>
+</div>
+<div class="card">
+  <h2>ثبت‌نام‌ها</h2>
+  {% if enrollments %}
+  <div class="table-wrap"><table>
+    <tr><th>رویداد</th><th>زمان</th><th>نفرات</th><th>مبلغ</th><th>وضعیت</th></tr>
+    {% for e in enrollments %}
+    <tr><td><a href="/events/{{ e.event_id }}">{{ e.title }}</a></td><td>{{ e.starts_at|dt }}</td><td>{{ e.seats|fa }}</td>
+      <td>{{ e.amount|fee }}</td><td><span class="badge {{ e.status }}">{{ ENROLL_STATUS[e.status] }}</span></td></tr>
+    {% endfor %}
+  </table></div>
+  {% else %}<div class="empty">ثبت‌نامی ندارد.</div>{% endif %}
+</div>
+{% endblock %}

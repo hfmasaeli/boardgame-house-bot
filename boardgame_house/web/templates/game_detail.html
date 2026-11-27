@@ -1,0 +1,16 @@
+{% extends 'base.html' %}
+{% block title %}{{ game.name }}{% endblock %}
+{% block content %}
+<div class="head"><div><h1>جدول امتیازات {{ game.name }}</h1><a class="small" href="/games">← همهٔ بازی‌ها</a></div></div>
+<div class="card">
+  {% if board %}
+  <div class="table-wrap"><table>
+    <tr><th>رتبه</th><th>بازیکن</th><th>بهترین امتیاز</th><th>دفعات بازی</th></tr>
+    {% for r in board %}
+    <tr><td>{{ r.rank|fa }}</td><td><a href="/users/{{ r.user_id }}">{{ r.nickname or '—' }}</a></td>
+      <td><b>{{ r.best|score }}</b></td><td>{{ r.played|fa }}</td></tr>
+    {% endfor %}
+  </table></div>
+  {% else %}<div class="empty">هنوز امتیازی برای این بازی ثبت نشده است. امتیازها از صفحهٔ هر رویداد ثبت می‌شوند.</div>{% endif %}
+</div>
+{% endblock %}

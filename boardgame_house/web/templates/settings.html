@@ -1,0 +1,59 @@
+{% extends 'base.html' %}
+{% block title %}تنظیمات{% endblock %}
+{% block content %}
+<div class="head"><h1>تنظیمات</h1></div>
+<div class="grid two">
+  <div class="card">
+    <h2>پرداخت و ربات</h2>
+    <form method="post" action="/settings">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <div class="field"><label for="card_number">شماره کارت پیش‌فرض</label>
+        <input id="card_number" type="text" name="card_number" value="{{ s.card_number }}" dir="ltr"></div>
+      <div class="field"><label for="card_holder">به نام</label>
+        <input id="card_holder" type="text" name="card_holder" value="{{ s.card_holder }}"></div>
+      <div class="field"><label for="payment_note">توضیح پرداخت</label>
+        <input id="payment_note" type="text" name="payment_note" value="{{ s.payment_note }}"></div>
+      <div class="field"><label for="attendance_hours">پرسیدن «می‌آیید؟» چند ساعت قبل از رویداد</label>
+        <input id="attendance_hours" type="text" inputmode="numeric" name="attendance_hours" value="{{ s.attendance_hours }}" dir="ltr">
+        <div class="hint">۰ یعنی خاموش. کسانی که «نمی‌آیم» بزنند، ثبت‌نامشان لغو و جایشان آزاد می‌شود.</div></div>
+      <div class="field"><label for="support">آیدی پشتیبانی</label>
+        <input id="support" type="text" name="support" value="{{ s.support }}" dir="ltr" placeholder="@username">
+        <div class="hint">در راهنمای ربات نمایش داده می‌شود.</div></div>
+      <button class="btn primary" type="submit">ذخیره</button>
+    </form>
+  </div>
+  <div>
+    <div class="card" id="admins">
+      <h2>ادمین‌ها</h2>
+      <table>
+        {% for a in admins %}
+        <tr><td>{{ a.display_name }} <span class="muted small ltr">{{ a.username }}</span></td>
+          <td>{% if a.active %}<span class="badge confirmed">فعال</span>{% else %}<span class="badge cancelled">غیرفعال</span>{% endif %}</td>
+          <td>{% if a.id != admin.id %}
+            <form method="post" action="/admins/{{ a.id }}/toggle" class="inline">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <button class="btn sm" type="submit">{{ 'غیرفعال کردن' if a.active else 'فعال کردن' }}</button></form>{% endif %}</td></tr>
+        {% endfor %}
+      </table>
+      <details style="margin-top:1rem"><summary>افزودن ادمین</summary>
+        <form method="post" action="/admins">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <div class="field"><label>نام نمایشی</label><input type="text" name="display_name" required></div>
+          <div class="field"><label>نام کاربری</label><input type="text" name="username" dir="ltr" required autocomplete="off"></div>
+          <div class="field"><label>رمز عبور (دست‌کم ۱۰ نویسه)</label><input type="password" name="password" dir="ltr" required minlength="10" autocomplete="new-password"></div>
+          <button class="btn primary" type="submit">افزودن</button>
+        </form>
+      </details>
+    </div>
+    <div class="card" id="account">
+      <h2>تغییر رمز عبور من</h2>
+      <form method="post" action="/account/password">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <div class="field"><label>رمز فعلی</label><input type="password" name="current" dir="ltr" required autocomplete="current-password"></div>
+        <div class="field"><label>رمز جدید</label><input type="password" name="new" dir="ltr" required minlength="10" autocomplete="new-password"></div>
+        <button class="btn" type="submit">تغییر رمز</button>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}

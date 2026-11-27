@@ -1,0 +1,133 @@
+{% extends 'base.html' %}
+{% block title %}{{ event.title }}{% endblock %}
+{% block content %}
+<div class="head">
+  <div>
+    <h1>{{ event.title }} <span class="badge {{ event.status }}">{{ EVENT_STATUS[event.status] }}</span></h1>
+    <p class="muted">{{ event.starts_at|datetime }}{% if event.location %} · {{ event.location }}{% endif %}</p>
+  </div>
+  <div class="actions">
+    <a class="btn" href="/events/{{ event.id }}/edit">ویرایش</a>
+    {% if event.status != 'cancelled' %}
+      <a class="btn" href="/notify?audience=event:{{ event.id }}:active">پیام به ثبت‌نام‌شده‌ها</a>
+    {% endif %}
+    <a class="btn" href="/events/{{ event.id }}/export.csv">خروجی CSV</a>
+  </div>
+</div>
+
+<div class="stats">
+  <div class="stat"><b>{{ summary.confirmed|fa }}{% if event.capacity %} <small class="muted">از {{ event.capacity|fa }}</small>{% endif %}</b><span>نفر قطعی</span></div>
+  <div class="stat"><b>{{ summary.pending|fa }}</b><span>نفر با رسید در انتظار</span></div>
+  <div class="stat"><b>{{ summary.awaiting|fa }}</b><span>نفر در انتظار پرداخت</span></div>
+  <div class="stat"><b>{{ summary.revenue|money if summary.revenue else '—' }}</b><span>مبلغ تأییدشده</span></div>
+  {% if event.attendance_sent %}
+  <div class="stat"><b>{{ summary.coming|fa }}</b><span>نفر حضور را تأیید کرده‌اند</span></div>
+  {% endif %}
+</div>
+
+<div class="grid two">
+  <div class="card">
+    <h2>جزئیات</h2>
+    <dl class="kv">
+      <dt>ورودی</dt><dd>{{ event.fee|fee }}{% if event.fee and event.max_seats > 1 %} برای هر نفر{% endif %}</dd>
+      <dt>ظرفیت</dt><dd>{{ event.capacity|fa if event.capacity else 'نامحدود' }}</dd>
+      <dt>هر ثبت‌نام</dt><dd>تا {{ event.max_seats|fa }} نفر</dd>
+      {% if event.fee %}
+      <dt>کارت</dt><dd>{% if payment[0] %}<span class="ltr mono">{{ payment[0]|card }}</span> · {{ payment[1] }}{% else %}<span style="color:var(--danger)">تنظیم نشده؛ کاربران نمی‌توانند پرداخت کنند</span>{% endif %}</dd>
+      {% endif %}
+      <dt>بازی‌ها</dt><dd>{% for g in games %}{{ g.name }}{{ '، ' if not loop.last }}{% else %}—{% endfor %}</dd>
+    </dl>
+    {% if event.description %}<p style="white-space:pre-wrap">{{ event.description }}</p>{% endif %}
+  </div>
+  <div class="card">
+    {% if event.poster %}<img class="poster" src="/files/{{ event.poster }}" alt="پوستر" data-zoom style="max-height:260px;margin-bottom:1rem">{% endif %}
+    <h2>مدیریت</h2>
+    {% if event.status != 'cancelled' %}
+    <div class="actions" style="margin-bottom:.75rem">
+      {% for k in ['draft', 'published', 'closed'] if k != event.status %}
+      <form method="post" action="/events/{{ event.id }}/status" class="inline">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="status" value="{{ k }}">
+        <button class="btn sm" type="submit">{{ {'draft': 'برگرداندن به پیش‌نویس', 'published': 'باز کردن ثبت‌نام', 'closed': 'بستن ثبت‌نام'}[k] }}</button>
+      </form>
+      {% endfor %}
+      {% if event.status == 'published' and not past %}
+      <form method="post" action="/events/{{ event.id }}/announce" class="inline" data-confirm="به همهٔ کاربران ربات دربارهٔ این رویداد پیام داده شود؟">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn sm" type="submit">اطلاع‌رسانی به همه</button>
+      </form>
+      {% endif %}
+    </div>
+    <div class="actions">
+      <form method="post" action="/events/{{ event.id }}/cancel" class="inline" data-confirm="رویداد لغو شود؟ همهٔ ثبت‌نام‌ها لغو می‌شوند و به کاربران پیام داده می‌شود.">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn sm danger" type="submit">لغو رویداد</button>
+      </form>
+    {% else %}
+    <div class="actions">
+    {% endif %}
+      <form method="post" action="/events/{{ event.id }}/delete" class="inline" data-confirm="رویداد برای همیشه حذف شود؟">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn sm danger" type="submit">حذف</button>
+      </form>
+    </div>
+    <p class="hint">رویدادی که ثبت‌نام فعال دارد حذف نمی‌شود؛ ابتدا آن را لغو کنید.</p>
+  </div>
+</div>
+
+<div class="card">
+  <div class="head" style="margin-bottom:.5rem">
+    <h2>ثبت‌نام‌ها</h2>
+    <nav class="tabs" style="margin:0;border:0">
+      <a href="?show=active" class="{{ 'on' if show == 'active' }}">فعال</a>
+      <a href="?show=all" class="{{ 'on' if show == 'all' }}">همه (با لغوشده‌ها)</a>
+    </nav>
+  </div>
+  {% if enrollments %}
+  <div class="table-wrap"><table>
+    <tr><th>نام</th><th>تماس</th><th>نفرات</th><th>مبلغ</th><th>وضعیت</th><th>حضور</th><th></th></tr>
+    {% for e in enrollments %}
+    <tr>
+      <td><a href="/users/{{ e.user_id }}">{{ e.full_name or '—' }}</a><div class="small muted">{{ e.nickname or '' }}{% if e.username %} · <span class="ltr">@{{ e.username }}</span>{% endif %}</div></td>
+      <td><span class="ltr">{{ e.phone or '' }}</span></td>
+      <td>{{ e.seats|fa }}</td>
+      <td>{{ e.amount|fee }}</td>
+      <td><span class="badge {{ e.status }}">{{ ENROLL_STATUS[e.status] }}</span>
+        {% if e.pending_receipt %}<a class="small" href="/receipts">بررسی</a>{% endif %}
+        {% if e.refund == 'needed' %}<span class="badge declined">بازگشت وجه</span>{% endif %}</td>
+      <td>{{ {'yes': '✅ می‌آید', 'no': '❌ نمی‌آید'}.get(e.attendance, '—') }}</td>
+      <td>{% if e.status != 'cancelled' %}
+        <form method="post" action="/enrollments/{{ e.id }}/cancel" class="inline" data-confirm="ثبت‌نام {{ e.full_name }} لغو شود؟ به او پیام داده می‌شود.">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn sm danger" type="submit">لغو</button>
+        </form>{% elif e.refund == 'needed' %}
+        <form method="post" action="/enrollments/{{ e.id }}/refunded" class="inline">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="next" value="/events/{{ event.id }}?show=all">
+          <button class="btn sm" type="submit">وجه برگشت داده شد</button>
+        </form>{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </table></div>
+  {% else %}
+    <div class="empty">هنوز کسی ثبت‌نام نکرده است.</div>
+  {% endif %}
+</div>
+
+{% for g in games %}
+<div class="card" id="game-{{ g.id }}">
+  <h2>امتیازات {{ g.name }}</h2>
+  {% if confirmed %}
+  <form method="post" action="/events/{{ event.id }}/scores/{{ g.id }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="table-wrap"><table>
+      <tr><th>بازیکن</th><th>امتیاز</th></tr>
+      {% for e in confirmed %}
+      <tr><td>{{ e.nickname or e.full_name }} <span class="small muted">{{ e.full_name if e.nickname }}</span></td>
+        <td><input class="score-input" type="text" inputmode="decimal" name="u_{{ e.user_id }}"
+                   value="{{ scores[g.id][e.user_id]|score if e.user_id in scores[g.id] else '' }}"></td></tr>
+      {% endfor %}
+    </table></div>
+    <p class="hint">کسانی که این بازی را انجام نداده‌اند را خالی بگذارید. در جدول امتیازات، بهترین امتیاز هر بازیکن در همهٔ رویدادها حساب می‌شود.</p>
+    <button class="btn primary" type="submit">ذخیرهٔ امتیازات {{ g.name }}</button>
+  </form>
+  {% else %}
+    <div class="empty">امتیاز فقط برای ثبت‌نام‌های قطعی ثبت می‌شود.</div>
+  {% endif %}
+</div>
+{% endfor %}
+{% endblock %}
