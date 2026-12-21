@@ -5,6 +5,7 @@ import time
 from collections import defaultdict
 from html import escape
 from pathlib import Path
+from urllib.parse import urlencode
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, RedirectResponse, Response
@@ -393,13 +394,15 @@ def create_app(config, db):
         out = io.StringIO()
         out.write('﻿')  # BOM so Excel opens Persian text correctly
         w = csv.writer(out)
-        w.writerow(['نام', 'شماره تماس', 'نام مستعار', 'تلگرام', 'نفرات', 'مبلغ', 'وضعیت', 'حضور', 'تاریخ ثبت‌نام'])
+        w.writerow(['نام', 'شماره تماس', 'نام مستعار', 'تلگرام', 'نفرات', 'مبلغ', 'وضعیت', 'پاسخ پیش از رویداد',
+                    'حضور ثبت‌شده', 'تاریخ ثبت‌نام'])
         for e in db.rows('''SELECT n.*, u.full_name, u.phone, u.nickname, u.username FROM enrollments n
                             JOIN users u ON u.id=n.user_id WHERE n.event_id=? ORDER BY n.created_at''', (eid,)):
             w.writerow([csv_safe(x) for x in [
                 e['full_name'], e['phone'], e['nickname'], '@' + e['username'] if e['username'] else '',
                 e['seats'], e['amount'], ENROLL_STATUS[e['status']],
-                {'yes': 'می‌آید', 'no': 'نمی‌آید'}.get(e['attendance'], ''), fa.short_fa(e['created_at'])]])
+                {'yes': 'می‌آید', 'no': 'نمی‌آید'}.get(e['attendance'], ''),
+                {1: 'حاضر', 0: 'غایب'}.get(e['attended'], ''), fa.short_fa(e['created_at'])]])
         return Response(out.getvalue(), media_type='text/csv; charset=utf-8',
                         headers={'Content-Disposition': f'attachment; filename="event-{event["id"]}.csv"'})
 
@@ -411,6 +414,23 @@ def create_app(config, db):
         try:
             S.cancel_by_admin(db, admin['id'], enr_id)
             flash(request, 'ثبت‌نام لغو شد و به کاربر اطلاع داده می‌شود.')
+        except S.DomainError as err:
+            flash(request, str(err), 'error')
+        return back(f'/events/{e["event_id"]}')
+
+    @app.post('/enrollments/{enr_id}/attendance')
+    async def enrollment_attendance(request: Request, enr_id: int):
+        admin = current_admin(request)
+        form = await form_of(request)
+        e = S.get_enrollment(db, enr_id)
+        if not e:
+            raise HTTPException(404)
+        choices = {'unknown': None, 'yes': 1, 'no': 0}
+        if form.get('attended') not in choices:
+            raise HTTPException(400, 'وضعیت حضور نامعتبر است.')
+        try:
+            S.record_attendance(db, admin['id'], enr_id, choices[form['attended']])
+            flash(request, 'حضور ذخیره شد.')
         except S.DomainError as err:
             flash(request, str(err), 'error')
         return back(f'/events/{e["event_id"]}')
@@ -533,15 +553,40 @@ def create_app(config, db):
         return back('/games')
 
     # ------------------------------------------------------------ users
+    def directory_filters(q, event_id, participated, paid):
+        if event_id < 0 or event_id > 9223372036854775807:
+            raise HTTPException(422, 'شناسهٔ رویداد نامعتبر است.')
+        return {'q': q.strip(), 'event_id': event_id or None, 'participated': participated, 'paid': paid}
+
     @app.get('/users')
-    async def users_page(request: Request, q: str = ''):
+    async def users_page(request: Request, q: str = '', event_id: int = 0,
+                         participated: bool = False, paid: bool = False, page: int = 1):
         admin = current_admin(request)
-        like = f'%{fa.en_digits(q.strip())}%'
-        rows = db.rows('''SELECT u.*, (SELECT COUNT(*) FROM enrollments n WHERE n.user_id=u.id AND n.status='confirmed') events
-                          FROM users u WHERE ? = '%%' OR full_name LIKE ? OR nickname LIKE ? OR phone LIKE ?
-                          OR username LIKE ? OR CAST(id AS TEXT) LIKE ?
-                          ORDER BY u.created_at DESC LIMIT 200''', (like, like, like, like, like, like))
-        return render(request, 'users.html', admin, users=rows, q=q)
+        filters = directory_filters(q, event_id, participated, paid)
+        rows, total, page, pages = S.user_directory(db, **filters, page=page)
+        events = db.rows("SELECT id, title, starts_at FROM events WHERE status<>'cancelled' ORDER BY starts_at DESC, id DESC")
+        query = urlencode({'q': filters['q'], 'event_id': event_id,
+                           'participated': int(participated), 'paid': int(paid)})
+        return render(request, 'users.html', admin, users=rows, filters=filters, events=events,
+                      total=total, page=page, pages=pages, query=query)
+
+    @app.get('/users/export.csv')
+    async def users_export(request: Request, q: str = '', event_id: int = 0,
+                           participated: bool = False, paid: bool = False):
+        current_admin(request)
+        filters = directory_filters(q, event_id, participated, paid)
+        rows, _, _, _ = S.user_directory(db, **filters)
+        out = io.StringIO()
+        out.write('\ufeff')  # UTF-8 BOM for Persian text in spreadsheet applications
+        writer = csv.writer(out)
+        writer.writerow(['شناسه تلگرام', 'نام', 'نام مستعار', 'شماره تماس', 'نام کاربری تلگرام',
+                         'ثبت‌نام قطعی', 'حضور ثبت‌شده', 'رویداد پرداخت‌شده', 'تاریخ عضویت'])
+        for u in rows:
+            writer.writerow([csv_safe(value) for value in (
+                u['id'], u['full_name'] or u['tg_name'], u['nickname'], u['phone'], u['username'],
+                u['events'], u['participated'], u['paid'], fa.short_fa(u['created_at']))])
+        return Response(out.getvalue(), media_type='text/csv',
+                        headers={'Content-Disposition': 'attachment; filename="users.csv"'})
 
     @app.get('/users/{uid}')
     async def user_detail(request: Request, uid: int):

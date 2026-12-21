@@ -101,6 +101,10 @@ SCHEMA = [
       action TEXT NOT NULL,
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')));
     ''',
+    # v2: actual attendance is recorded separately from the bot's pre-event reply.
+    '''
+    ALTER TABLE enrollments ADD COLUMN attended INTEGER CHECK(attended IN (0,1));
+    ''',
 ]
 
 DEFAULT_SETTINGS = {
