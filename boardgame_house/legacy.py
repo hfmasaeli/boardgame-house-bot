@@ -9,12 +9,13 @@ Only 'paid' registrations become confirmed enrollments; the rest are skipped.
 """
 import sqlite3
 from datetime import timedelta
+from pathlib import Path
 
 from .fa import now_utc, to_iso
 
 
 def import_legacy(db, path):
-    old = sqlite3.connect(f'file:{path}?mode=ro', uri=True)
+    old = sqlite3.connect(Path(path).resolve().as_uri() + '?mode=ro', uri=True)
     old.row_factory = sqlite3.Row
     if db.value('SELECT COUNT(*) FROM events'):
         raise SystemExit('The new database already has events; import into a fresh database only.')

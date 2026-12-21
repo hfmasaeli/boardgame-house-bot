@@ -1,3 +1,5 @@
+import csv
+import io
 import re
 import tempfile
 import unittest
@@ -50,7 +52,7 @@ class WebTests(unittest.TestCase):
         return int(r.headers['location'].rsplit('/', 1)[1])
 
     def test_pages_require_login(self):
-        for path in ('/', '/events', '/receipts', '/files/posters/x.png', '/settings'):
+        for path in ('/', '/events', '/receipts', '/files/posters/x.png', '/settings', '/users', '/users/export.csv'):
             r = self.client.get(path, follow_redirects=False)
             self.assertEqual((r.status_code, r.headers['location']), (303, '/login'), path)
 
@@ -135,6 +137,51 @@ class WebTests(unittest.TestCase):
                      '/receipts/history', '/refunds', '/games', '/games/1', '/users', '/notify',
                      f'/notify?audience=event:{eid}:active', '/settings', '/audit', f'/events/{eid}/export.csv'):
             self.assertEqual(self.client.get(path).status_code, 200, path)
+
+    def test_user_filters_and_csv_use_the_same_results(self):
+        self.login()
+        eid = self.create_event()
+        for uid in (7, 8):
+            S.touch_user(self.db, tg(uid))
+            S.save_profile(self.db, uid, 'full_name', f'نام {uid}')
+            e = S.enroll(self.db, eid, uid, 1)
+            rid = S.submit_receipt(self.db, e['id'], uid, 'text', text='پیگیری ۱۲۳۴۵۶')
+            if uid == 7:
+                S.approve_receipt(self.db, 1, rid)
+        self.db.run('UPDATE events SET starts_at=? WHERE id=?',
+                    (fa.to_iso(fa.now_utc() - timedelta(days=1)), eid))
+        enrollment = S.find_enrollment(self.db, eid, 7)
+        self.assertIn(f'/enrollments/{enrollment["id"]}/attendance', self.client.get(f'/events/{eid}').text)
+        marked = self.client.post(f'/enrollments/{enrollment["id"]}/attendance',
+                                  data={'csrf': self.csrf(), 'attended': 'yes'}, follow_redirects=False)
+        self.assertEqual(marked.status_code, 303)
+        self.assertEqual(S.find_enrollment(self.db, eid, 7)['attended'], 1)
+        params = {'event_id': eid, 'participated': '1', 'paid': '1'}
+        page = self.client.get('/users', params=params)
+        self.assertEqual(page.status_code, 200)
+        self.assertIn('/users/7', page.text)
+        self.assertNotIn('/users/8', page.text)
+        result = self.client.get('/users/export.csv', params=params)
+        self.assertEqual(result.status_code, 200)
+        self.assertTrue(result.content.startswith(b'\xef\xbb\xbf'))
+        self.assertIn('attachment', result.headers['content-disposition'])
+        rows = list(csv.reader(io.StringIO(result.text.lstrip('\ufeff'))))
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[1][0], '7')
+        self.assertEqual(rows[1][5:8], ['1', '1', '1'])
+        self.assertEqual(len(list(csv.reader(io.StringIO(
+            self.client.get('/users/export.csv', params={**params, 'q': 'missing'}).text.lstrip('\ufeff'))))), 1)
+
+    def test_user_export_includes_all_pages(self):
+        self.login()
+        for uid in range(100, 155):
+            self.db.run('INSERT INTO users(id, full_name) VALUES (?,?)', (uid, f'User {uid}'))
+        page = self.client.get('/users?page=2')
+        self.assertEqual(page.status_code, 200)
+        self.assertIn('صفحهٔ قبل', page.text)
+        result = self.client.get('/users/export.csv')
+        rows = list(csv.reader(io.StringIO(result.text.lstrip('\ufeff'))))
+        self.assertEqual(len(rows), 56)
 
 
 if __name__ == '__main__':

@@ -1,24 +1,61 @@
 {% extends 'base.html' %}
 {% block title %}کاربران{% endblock %}
 {% block content %}
-<div class="head"><h1>کاربران</h1>
-  <form method="get" style="min-width:260px"><input type="search" name="q" value="{{ q }}" placeholder="جستجوی نام، شماره، نام مستعار…"></form>
+<div class="head"><h1>کاربران</h1></div>
+<div class="card">
+  <form method="get" action="/users">
+    <div class="row">
+      <div class="field">
+        <label for="q">جستجو</label>
+        <input id="q" type="search" name="q" value="{{ filters.q }}" placeholder="نام، شماره، نام مستعار یا شناسه…">
+      </div>
+      <div class="field">
+        <label for="event_id">رویداد</label>
+        <select id="event_id" name="event_id">
+          <option value="0">همهٔ رویدادها</option>
+          {% for e in events %}
+          <option value="{{ e.id }}" {% if filters.event_id == e.id %}selected{% endif %}>{{ e.title }} · {{ e.starts_at|dt }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+    <div class="field">
+      <div class="checks">
+        <label class="check"><input type="checkbox" name="participated" value="1" {% if filters.participated %}checked{% endif %}> حضور ثبت‌شده در رویداد</label>
+        <label class="check"><input type="checkbox" name="paid" value="1" {% if filters.paid %}checked{% endif %}> پرداخت ورودی تأییدشده</label>
+      </div>
+      <p class="hint">حضور را پس از شروع رویداد در صفحهٔ همان رویداد ثبت کنید. پرداخت شامل ثبت‌نام‌های قطعی با مبلغ مثبت است. با انتخاب هر دو گزینه، یک رویداد باید هر دو شرط را داشته باشد.</p>
+    </div>
+    <div class="actions">
+      <button class="btn primary" type="submit">اعمال فیلتر</button>
+      <button class="btn" type="submit" formaction="/users/export.csv">خروجی CSV</button>
+      <a class="btn" href="/users">پاک کردن فیلترها</a>
+    </div>
+    <p class="hint">خروجی CSV شامل همهٔ نتایج فیلتر است، حتی اگر در صفحه‌های بعد باشند.</p>
+  </form>
 </div>
 <div class="card">
+  <p class="muted small">{{ total|fa }} کاربر پیدا شد{% if pages > 1 %} · صفحهٔ {{ page|fa }} از {{ pages|fa }}{% endif %}</p>
   {% if users %}
   <div class="table-wrap"><table>
-    <tr><th>نام</th><th>نام مستعار</th><th>تماس</th><th>تلگرام</th><th>رویداد قطعی</th><th>عضویت</th></tr>
+    <tr><th>نام</th><th>نام مستعار</th><th>تماس</th><th>تلگرام</th><th>قطعی</th><th>حضور ثبت‌شده</th><th>پرداخت‌شده</th><th>عضویت</th></tr>
     {% for u in users %}
     <tr>
       <td><a href="/users/{{ u.id }}">{{ u.full_name or u.tg_name or '—' }}</a>{% if u.blocked %} <span class="badge declined">ربات را مسدود کرده</span>{% endif %}</td>
       <td>{{ u.nickname or '—' }}</td>
       <td><span class="ltr">{{ u.phone or '' }}</span></td>
       <td>{% if u.username %}<a class="ltr" href="https://t.me/{{ u.username }}" target="_blank" rel="noopener">@{{ u.username }}</a>{% endif %}</td>
-      <td>{{ u.events|fa }}</td>
+      <td>{{ u.events|fa }}</td><td>{{ u.participated|fa }}</td><td>{{ u.paid|fa }}</td>
       <td class="small">{{ u.created_at|dt }}</td>
     </tr>
     {% endfor %}
   </table></div>
+  {% if pages > 1 %}
+  <div class="actions" style="margin-top:1rem">
+    {% if page > 1 %}<a class="btn sm" href="/users?{{ query }}&amp;page={{ page - 1 }}">صفحهٔ قبل</a>{% endif %}
+    {% if page < pages %}<a class="btn sm" href="/users?{{ query }}&amp;page={{ page + 1 }}">صفحهٔ بعد</a>{% endif %}
+  </div>
+  {% endif %}
   {% else %}<div class="empty">کاربری پیدا نشد.</div>{% endif %}
 </div>
 {% endblock %}

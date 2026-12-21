@@ -269,7 +269,7 @@ def enroll(db, eid, uid, seats):
         status = 'awaiting_payment' if event['fee'] else 'confirmed'
         db.run('''INSERT INTO enrollments(event_id,user_id,seats,amount,status) VALUES (?,?,?,?,?)
                   ON CONFLICT(event_id,user_id) DO UPDATE SET seats=excluded.seats, amount=excluded.amount,
-                  status=excluded.status, attendance=NULL, refund=NULL, cancelled_by=NULL,
+                  status=excluded.status, attendance=NULL, attended=NULL, refund=NULL, cancelled_by=NULL,
                   updated_at=strftime('%Y-%m-%dT%H:%M:%SZ','now')''',
                (eid, uid, seats, event['fee'] * seats, status))
     return find_enrollment(db, eid, uid)
@@ -385,6 +385,19 @@ def set_attendance(db, enr_id, uid, coming):
     db.run('UPDATE enrollments SET attendance=? WHERE id=?', ('yes' if coming else 'no', enr_id))
 
 
+def record_attendance(db, admin_id, enr_id, attended):
+    """Record actual attendance for a confirmed registration after the event starts."""
+    if attended not in (None, 0, 1):
+        raise DomainError('وضعیت حضور نامعتبر است.')
+    row = db.one('''SELECT n.status, e.status event_status, e.starts_at FROM enrollments n
+                    JOIN events e ON e.id=n.event_id WHERE n.id=?''', (enr_id,))
+    if (not row or row['status'] != 'confirmed' or row['event_status'] == 'cancelled'
+            or row['starts_at'] > to_iso(now_utc())):
+        raise DomainError('ثبت حضور فقط برای ثبت‌نام قطعی رویداد آغازشده ممکن است.')
+    db.run('UPDATE enrollments SET attended=? WHERE id=?', (attended, enr_id))
+    audit(db, admin_id, f'record attendance for enrollment #{enr_id}: {attended}')
+
+
 def due_attendance_checks(db):
     """Queue the 'are you still coming?' question for events starting within the configured window."""
     hours = int(db.setting('attendance_hours') or 0)
@@ -439,7 +452,8 @@ def games_with_scores(db):
 
 def profile_stats(db, uid):
     events = db.value('''SELECT COUNT(*) FROM enrollments n JOIN events e ON e.id=n.event_id
-                         WHERE n.user_id=? AND n.status='confirmed' AND e.starts_at <= ?''', (uid, to_iso(now_utc())))
+                         WHERE n.user_id=? AND n.status='confirmed' AND n.attended=1
+                         AND e.status<>'cancelled' AND e.starts_at <= ?''', (uid, to_iso(now_utc())))
     games = []
     for g in db.rows('''SELECT g.id, g.name, MAX(s.score) best, COUNT(*) played FROM scores s
                         JOIN games g ON g.id=s.game_id WHERE s.user_id=? GROUP BY g.id ORDER BY played DESC, g.name''',
@@ -449,6 +463,62 @@ def profile_stats(db, uid):
     history = db.rows('''SELECT e.starts_at, g.name game, s.score FROM scores s JOIN events e ON e.id=s.event_id
                          JOIN games g ON g.id=s.game_id WHERE s.user_id=? ORDER BY e.starts_at DESC LIMIT 10''', (uid,))
     return {'events': events, 'games': games}, history
+
+
+def user_directory(db, *, q='', event_id=None, participated=False, paid=False, page=None, page_size=50):
+    """Return users and counts for the admin directory. A missing page returns all matches.
+
+    Participation requires actual attendance recorded by an admin.
+    A paid registration is confirmed and has a positive recorded amount. This also
+    includes imported paid registrations, which do not have individual receipts.
+    When both filters are set, the same registration must meet both conditions.
+    """
+    now = to_iso(now_utc())
+    args = [now, now]
+    event_clause = ''
+    if event_id is not None:
+        event_clause = ' AND n.event_id=?'
+        args.append(event_id)
+    sql = '''WITH event_counts AS (
+                SELECT n.user_id, COUNT(*) AS events,
+                       SUM(CASE WHEN e.starts_at<=? AND n.attended=1
+                                THEN 1 ELSE 0 END) AS participated,
+                       SUM(CASE WHEN n.amount>0 THEN 1 ELSE 0 END) AS paid,
+                       SUM(CASE WHEN e.starts_at<=? AND n.attended=1
+                                     AND n.amount>0 THEN 1 ELSE 0 END) AS participated_paid
+                FROM enrollments n JOIN events e ON e.id=n.event_id
+                WHERE n.status='confirmed' AND n.refund IS NULL AND e.status<>'cancelled' ''' + event_clause + '''
+                GROUP BY n.user_id
+            )
+            SELECT u.*, COALESCE(c.events,0) AS events, COALESCE(c.participated,0) AS participated,
+                   COALESCE(c.paid,0) AS paid
+            FROM users u LEFT JOIN event_counts c ON c.user_id=u.id WHERE 1=1'''
+    q = en_digits(q.strip())
+    if q:
+        sql += ''' AND (instr(lower(COALESCE(u.full_name,'')),lower(?))>0
+                     OR instr(lower(COALESCE(u.tg_name,'')),lower(?))>0
+                     OR instr(lower(COALESCE(u.nickname,'')),lower(?))>0
+                     OR instr(COALESCE(u.phone,''),?)>0
+                     OR instr(lower(COALESCE(u.username,'')),lower(?))>0
+                     OR instr(CAST(u.id AS TEXT),?)>0)'''
+        args.extend([q] * 6)
+    if participated and paid:
+        sql += ' AND c.participated_paid>0'
+    elif participated:
+        sql += ' AND c.participated>0'
+    elif paid:
+        sql += ' AND c.paid>0'
+    elif event_id is not None:
+        sql += ' AND c.events>0'
+
+    total = db.value('SELECT COUNT(*) FROM (' + sql + ')', args)
+    pages = max(1, (total + page_size - 1) // page_size)
+    sql += ' ORDER BY u.created_at DESC, u.id DESC'
+    if page is not None:
+        page = min(max(page, 1), pages)
+        sql += ' LIMIT ? OFFSET ?'
+        args.extend((page_size, (page - 1) * page_size))
+    return db.rows(sql, args), total, page, pages
 
 
 # ---------------------------------------------------------------- admins

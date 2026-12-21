@@ -81,7 +81,7 @@
   </div>
   {% if enrollments %}
   <div class="table-wrap"><table>
-    <tr><th>نام</th><th>تماس</th><th>نفرات</th><th>مبلغ</th><th>وضعیت</th><th>حضور</th><th></th></tr>
+    <tr><th>نام</th><th>تماس</th><th>نفرات</th><th>مبلغ</th><th>وضعیت</th><th>پاسخ پیش از رویداد</th>{% if past and event.status != 'cancelled' %}<th>حضور واقعی</th>{% endif %}<th></th></tr>
     {% for e in enrollments %}
     <tr>
       <td><a href="/users/{{ e.user_id }}">{{ e.full_name or '—' }}</a><div class="small muted">{{ e.nickname or '' }}{% if e.username %} · <span class="ltr">@{{ e.username }}</span>{% endif %}</div></td>
@@ -92,6 +92,19 @@
         {% if e.pending_receipt %}<a class="small" href="/receipts">بررسی</a>{% endif %}
         {% if e.refund == 'needed' %}<span class="badge declined">بازگشت وجه</span>{% endif %}</td>
       <td>{{ {'yes': '✅ می‌آید', 'no': '❌ نمی‌آید'}.get(e.attendance, '—') }}</td>
+      {% if past and event.status != 'cancelled' %}
+      <td>{% if e.status == 'confirmed' %}
+        <form method="post" action="/enrollments/{{ e.id }}/attendance" class="actions">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <select name="attended" aria-label="حضور واقعی {{ e.full_name or e.user_id }}">
+            <option value="unknown" {% if e.attended is none %}selected{% endif %}>ثبت نشده</option>
+            <option value="yes" {% if e.attended == 1 %}selected{% endif %}>حاضر</option>
+            <option value="no" {% if e.attended == 0 %}selected{% endif %}>غایب</option>
+          </select>
+          <button class="btn sm" type="submit">ذخیره</button>
+        </form>
+      {% else %}—{% endif %}</td>
+      {% endif %}
       <td>{% if e.status != 'cancelled' %}
         <form method="post" action="/enrollments/{{ e.id }}/cancel" class="inline" data-confirm="ثبت‌نام {{ e.full_name }} لغو شود؟ به او پیام داده می‌شود.">
           <input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn sm danger" type="submit">لغو</button>

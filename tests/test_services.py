@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 from boardgame_house import fa
 from boardgame_house import services as S
-from boardgame_house.db import DB
+from boardgame_house.db import DB, SCHEMA
 from boardgame_house.legacy import import_legacy
 
 
@@ -191,6 +191,82 @@ class AttendanceTests(Base):
         self.assertEqual(S.due_attendance_checks(self.db), 1)
 
 
+class UserDirectoryTests(Base):
+    def test_filters_use_confirmed_registrations_and_same_event(self):
+        past_free = self.event(fee=0)
+        past_paid = self.event()
+        future_paid = self.event()
+        S.enroll(self.db, past_free, 1, 1)
+        S.approve_receipt(self.db, self.admin, self.pay(future_paid, 1))
+        S.approve_receipt(self.db, self.admin, self.pay(past_paid, 2))
+        self.pay(past_paid, 3)  # pending receipt is not a paid registration
+        S.approve_receipt(self.db, self.admin, self.pay(past_paid, 4))
+        S.set_attendance(self.db, S.find_enrollment(self.db, past_paid, 4)['id'], 4, False)
+        self.db.run('UPDATE events SET starts_at=? WHERE id IN (?,?)',
+                    (fa.to_iso(fa.now_utc() - timedelta(days=1)), past_free, past_paid))
+        for eid, uid, attended in ((past_free, 1, 1), (past_paid, 2, 1), (past_paid, 4, 0)):
+            S.record_attendance(self.db, self.admin, S.find_enrollment(self.db, eid, uid)['id'], attended)
+
+        def ids(**filters):
+            return {r['id'] for r in S.user_directory(self.db, **filters)[0]}
+
+        self.assertEqual(ids(participated=True), {1, 2})
+        self.assertEqual(ids(paid=True), {1, 2, 4})
+        self.assertEqual(ids(participated=True, paid=True), {2})
+        self.assertEqual(ids(event_id=past_free), {1})
+        self.assertEqual(ids(event_id=past_free, paid=True), set())
+        self.assertEqual(ids(q='۰۰۰۰۰۰۲', paid=True), {2})
+        S.cancel_by_admin(self.db, self.admin, S.find_enrollment(self.db, past_paid, 2)['id'])
+        self.assertEqual(ids(participated=True, paid=True), set())
+
+    def test_imported_paid_and_cancelled_events(self):
+        eid = self.event(starts_at=fa.to_iso(fa.now_utc() - timedelta(days=2)))
+        # Legacy imports have confirmed amounts without individual receipts.
+        self.db.run("INSERT INTO enrollments(event_id,user_id,amount,status) VALUES (?,?,?, 'confirmed')", (eid, 1, 100000))
+        rows, total, page, pages = S.user_directory(self.db, paid=True, page=9, page_size=1)
+        self.assertEqual(([r['id'] for r in rows], total, page, pages), ([1], 1, 1, 1))
+        self.db.run("UPDATE events SET status='cancelled' WHERE id=?", (eid,))
+        self.assertEqual(S.user_directory(self.db, paid=True)[1], 0)
+
+    def test_attendance_requires_started_confirmed_event_and_resets_on_reenrollment(self):
+        eid = self.event(fee=0)
+        e = S.enroll(self.db, eid, 1, 1)
+        with self.assertRaises(S.DomainError):
+            S.record_attendance(self.db, self.admin, e['id'], 1)
+        self.db.run('UPDATE events SET starts_at=? WHERE id=?',
+                    (fa.to_iso(fa.now_utc() - timedelta(days=1)), eid))
+        S.set_attendance(self.db, e['id'], 1, True)
+        self.assertEqual(S.user_directory(self.db, participated=True)[1], 0)
+        S.record_attendance(self.db, self.admin, e['id'], 1)
+        self.assertEqual(S.profile_stats(self.db, 1)[0]['events'], 1)
+        S.record_attendance(self.db, self.admin, e['id'], None)
+        self.assertEqual(S.profile_stats(self.db, 1)[0]['events'], 0)
+        S.record_attendance(self.db, self.admin, e['id'], 1)
+        S.cancel_by_admin(self.db, self.admin, e['id'])
+        self.db.run('UPDATE events SET starts_at=? WHERE id=?',
+                    (fa.to_iso(fa.now_utc() + timedelta(days=1)), eid))
+        S.enroll(self.db, eid, 1, 1)
+        self.assertIsNone(S.find_enrollment(self.db, eid, 1)['attended'])
+
+    def test_existing_database_migrates_with_unknown_attendance(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'existing.sqlite3'
+            old = sqlite3.connect(path)
+            old.executescript(SCHEMA[0] + '; PRAGMA user_version=1;')
+            old.execute('INSERT INTO users(id) VALUES (123)')
+            old.execute("INSERT INTO events(id,title,starts_at,status) VALUES (1,'Old','2020-01-01T00:00:00Z','closed')")
+            old.execute("INSERT INTO enrollments(event_id,user_id,amount,status) VALUES (1,123,100,'confirmed')")
+            old.commit()
+            old.close()
+            upgraded = DB(path)
+            try:
+                self.assertIsNone(S.find_enrollment(upgraded, 1, 123)['attended'])
+                self.assertEqual(S.user_directory(upgraded, paid=True)[1], 1)
+                self.assertEqual(S.user_directory(upgraded, participated=True)[1], 0)
+            finally:
+                upgraded.close()
+
+
 class ScoreTests(Base):
     def setUp(self):
         super().setUp()
@@ -225,6 +301,7 @@ class ScoreTests(Base):
     def test_profile_counts_past_events_and_games(self):
         S.set_scores(self.db, self.admin, self.e1, self.game, {1: 10})
         self.db.run('UPDATE events SET starts_at=? WHERE id=?', (fa.to_iso(fa.now_utc() - timedelta(days=1)), self.e1))
+        S.record_attendance(self.db, self.admin, S.find_enrollment(self.db, self.e1, 1)['id'], 1)
         stats, history = S.profile_stats(self.db, 1)
         self.assertEqual(stats['events'], 1)
         self.assertEqual(stats['games'][0]['rank'], 1)

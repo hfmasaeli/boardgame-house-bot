@@ -27,10 +27,11 @@
   <h2>ثبت‌نام‌ها</h2>
   {% if enrollments %}
   <div class="table-wrap"><table>
-    <tr><th>رویداد</th><th>زمان</th><th>نفرات</th><th>مبلغ</th><th>وضعیت</th></tr>
+    <tr><th>رویداد</th><th>زمان</th><th>نفرات</th><th>مبلغ</th><th>وضعیت</th><th>حضور واقعی</th></tr>
     {% for e in enrollments %}
     <tr><td><a href="/events/{{ e.event_id }}">{{ e.title }}</a></td><td>{{ e.starts_at|dt }}</td><td>{{ e.seats|fa }}</td>
-      <td>{{ e.amount|fee }}</td><td><span class="badge {{ e.status }}">{{ ENROLL_STATUS[e.status] }}</span></td></tr>
+      <td>{{ e.amount|fee }}</td><td><span class="badge {{ e.status }}">{{ ENROLL_STATUS[e.status] }}</span></td>
+      <td>{{ {1: 'حاضر', 0: 'غایب'}.get(e.attended, 'ثبت نشده') }}</td></tr>
     {% endfor %}
   </table></div>
   {% else %}<div class="empty">ثبت‌نامی ندارد.</div>{% endif %}
